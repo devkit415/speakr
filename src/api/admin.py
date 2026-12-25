@@ -2062,7 +2062,8 @@ def admin_create_llm_model():
         db.session.rollback()
         return _llm_error_response(error)
 
-    audit.llm_model_created(result.model['id'], result.changed_fields)
+    audit.record_in_tx('admin.llm_model.created',
+                       details={'model': result.model['id'], 'fields': list(result.changed_fields)})
     db.session.commit()
     return jsonify({'success': True, 'model': result.model}), 201
 
@@ -2081,7 +2082,8 @@ def admin_update_llm_model(model_id):
         return _llm_error_response(error)
 
     if result.changed_fields:
-        audit.llm_model_changed(model_id, result.changed_fields)
+        audit.record_in_tx('admin.llm_model.changed',
+                           details={'model': model_id, 'fields': list(result.changed_fields)})
     db.session.commit()
     return jsonify({'success': True, 'model': result.model})
 
@@ -2099,7 +2101,7 @@ def admin_delete_llm_model(model_id):
         db.session.rollback()
         return _llm_error_response(error)
 
-    audit.llm_model_deleted(removed['id'])
+    audit.record_in_tx('admin.llm_model.deleted', details={'model': removed['id']})
     db.session.commit()
     return jsonify({'success': True})
 
@@ -2129,9 +2131,11 @@ def admin_assign_llm_model(role):
 
     if change.old != change.new:
         if change.new is None:
-            audit.llm_role_reverted(change.role, change.old)
+            audit.record_in_tx('admin.llm_role.reverted',
+                               details={'role': change.role, 'old': change.old})
         else:
-            audit.llm_role_assigned(change.role, change.new, change.old)
+            audit.record_in_tx('admin.llm_role.assigned',
+                               details={'role': change.role, 'model': change.new, 'old': change.old})
     db.session.commit()
     return jsonify({'success': True, **_llm_roles_response()})
 
@@ -2149,7 +2153,8 @@ def admin_revert_llm_assignment(role):
 
     change = llm_config.clear_assignment(role)
     if change.old is not None:
-        audit.llm_role_reverted(role, change.old)
+        audit.record_in_tx('admin.llm_role.reverted',
+                           details={'role': role, 'old': change.old})
     db.session.commit()
     return jsonify({'success': True, **_llm_roles_response()})
 
@@ -2993,14 +2998,14 @@ def admin_create_asr_model():
     if not current_user.is_admin:
         return jsonify(api_error('unauthorized')), 403
     from src.services import asr_config as _ac
-    from src.services import audit
 
     try:
         result = _ac.create_profile(_admin_payload())
     except (_ac.ASRConfigError, _AdminBodyError) as error:
         db.session.rollback()
         return _asr_error_response(error)
-    audit.asr_model_created(result.model['id'], result.changed_fields)
+    audit.record_in_tx('admin.asr_model.created',
+                       details={'model': result.model['id'], 'fields': list(result.changed_fields)})
     db.session.commit()
     return jsonify({'success': True, 'model': result.model}), 201
 
@@ -3011,7 +3016,6 @@ def admin_update_asr_model(profile_id):
     if not current_user.is_admin:
         return jsonify(api_error('unauthorized')), 403
     from src.services import asr_config as _ac
-    from src.services import audit
 
     try:
         result = _ac.update_profile(profile_id, _admin_payload())
@@ -3019,7 +3023,8 @@ def admin_update_asr_model(profile_id):
         db.session.rollback()
         return _asr_error_response(error)
     if result.changed_fields:
-        audit.asr_model_changed(profile_id, result.changed_fields)
+        audit.record_in_tx('admin.asr_model.changed',
+                           details={'model': profile_id, 'fields': list(result.changed_fields)})
         db.session.commit()
     return jsonify({'success': True, 'model': result.model})
 
@@ -3030,14 +3035,13 @@ def admin_delete_asr_model(profile_id):
     if not current_user.is_admin:
         return jsonify(api_error('unauthorized')), 403
     from src.services import asr_config as _ac
-    from src.services import audit
 
     try:
         removed = _ac.delete_profile(profile_id)
     except _ac.ASRConfigError as error:
         db.session.rollback()
         return _asr_error_response(error)
-    audit.asr_model_deleted(removed['id'])
+    audit.record_in_tx('admin.asr_model.deleted', details={'model': removed['id']})
     db.session.commit()
     return jsonify({'success': True})
 
@@ -3048,7 +3052,6 @@ def admin_set_asr_default():
     if not current_user.is_admin:
         return jsonify(api_error('unauthorized')), 403
     from src.services import asr_config as _ac
-    from src.services import audit
 
     try:
         payload = _admin_payload()
@@ -3064,7 +3067,8 @@ def admin_set_asr_default():
         db.session.rollback()
         return _asr_error_response(error)
     if change.old != change.new:
-        audit.asr_default_changed(change.old, change.new)
+        audit.record_in_tx('admin.asr_default.changed',
+                           details={'old': change.old, 'new': change.new})
         db.session.commit()
     return jsonify({'success': True, 'default': _ac.default_profile_id()})
 
@@ -3075,7 +3079,6 @@ def admin_import_asr_from_environment():
     if not current_user.is_admin:
         return jsonify(api_error('unauthorized')), 403
     from src.services import asr_config as _ac
-    from src.services import audit
 
     try:
         result = _ac.import_from_environment()
@@ -3085,7 +3088,8 @@ def admin_import_asr_from_environment():
     if not result.created:
         # The same profile is already stored: nothing changed, nothing audited.
         return jsonify({'success': True, 'model': result.model}), 200
-    audit.asr_model_imported(result.model['id'], result.changed_fields)
+    audit.record_in_tx('admin.asr_model.imported',
+                       details={'model': result.model['id'], 'fields': list(result.changed_fields or [])})
     db.session.commit()
     return jsonify({'success': True, 'model': result.model}), 201
 
