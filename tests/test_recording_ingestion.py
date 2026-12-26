@@ -292,8 +292,8 @@ def _policy(filename="talk.wav", size=3 * MB, form=None, enforce_upload_limits=T
     with patch("src.api.recordings.SystemSetting.get_setting",
                side_effect=_settings(**(settings or {}))), \
             patch("src.services.recording_ingestion.VIDEO_RETENTION", retention), \
-            patch("src.api.recordings.USE_NEW_TRANSCRIPTION_ARCHITECTURE", False), \
-            patch("src.api.recordings.chunking_service", MagicMock() if chunking else None), \
+            patch("src.services.recording_ingestion.USE_NEW_TRANSCRIPTION_ARCHITECTURE", False), \
+            patch("src.services.recording_ingestion.chunking_service", MagicMock() if chunking else None), \
             patch("src.audio_chunking.get_effective_chunking_config", return_value=chunking), \
             patch.dict(app.config, {"MAX_CONTENT_LENGTH": max_content_length}):
         policy = resolve_size_policy(file=upload, form=form or {}, original_filename=filename,
@@ -359,18 +359,18 @@ def test_size_policy_reads_the_connector_specs():
     specs = object()
     registry = MagicMock()
     registry.get_active_connector.return_value.specifications = specs
-    with app.app_context(), patch("src.api.recordings.USE_NEW_TRANSCRIPTION_ARCHITECTURE", True), \
+    with app.app_context(), patch("src.services.recording_ingestion.USE_NEW_TRANSCRIPTION_ARCHITECTURE", True), \
             patch("src.services.transcription.registry.get_registry", return_value=registry), \
-            patch("src.api.recordings.chunking_service", None):
+            patch("src.services.recording_ingestion.chunking_service", None):
         policy = resolve_size_policy(file=io.BytesIO(b"abc"), form={}, original_filename="a.wav",
                                      enforce_upload_limits=True)
     assert policy.connector_specs is specs
 
 
 def test_size_policy_logs_a_connector_lookup_failure():
-    with app.app_context(), patch("src.api.recordings.USE_NEW_TRANSCRIPTION_ARCHITECTURE", True), \
+    with app.app_context(), patch("src.services.recording_ingestion.USE_NEW_TRANSCRIPTION_ARCHITECTURE", True), \
             patch("src.services.transcription.registry.get_registry", side_effect=RuntimeError("no registry")), \
-            patch("src.api.recordings.chunking_service", None), \
+            patch("src.services.recording_ingestion.chunking_service", None), \
             patch.object(app.logger, "warning") as warning:
         policy = resolve_size_policy(file=io.BytesIO(b"abc"), form={}, original_filename="a.wav",
                                      enforce_upload_limits=True)
@@ -542,7 +542,7 @@ def _decide(convert_workers=1, retention=False, passthrough=False, chunking=Fals
     with patch("src.services.recording_ingestion.CONVERT_WORKERS", convert_workers), \
             patch("src.services.recording_ingestion.VIDEO_RETENTION", retention), \
             patch("src.services.recording_ingestion.VIDEO_PASSTHROUGH_ASR", passthrough), \
-            patch("src.api.recordings.chunking_service", MagicMock() if chunking else None):
+            patch("src.services.recording_ingestion.chunking_service", MagicMock() if chunking else None):
         return decide_conversion(**args)
 
 
@@ -1193,7 +1193,7 @@ def test_a_failure_while_deciding_keeps_the_conversion(tmp_path):
 def _enqueue(uid, rec, deferred, limit=None, codec_info=None, duration=None,
              mp3_duration_is_estimated=None, probe_stat=None):
     events = []
-    with patch("src.api.recordings.job_queue") as queue, \
+    with patch("src.services.recording_ingestion.job_queue") as queue, \
             patch("src.services.webhook_dispatch.emit_recording_created",
                   side_effect=lambda r: events.append(("emit", r.id))) as emit, \
             patch.object(app.logger, "info") as info:
@@ -1297,7 +1297,7 @@ def test_without_deferral_enqueues_transcribe_job(owner):
 def test_enqueue_failure_emits_nothing(owner):
     with app.app_context():
         rec = _recording(owner, status="PENDING")
-        with patch("src.api.recordings.job_queue") as queue, \
+        with patch("src.services.recording_ingestion.job_queue") as queue, \
                 patch("src.services.webhook_dispatch.emit_recording_created") as emit:
             queue.enqueue.side_effect = RuntimeError("queue down")
             with pytest.raises(RuntimeError):
@@ -1332,7 +1332,7 @@ def _ingest_upload(tmp_path, filename="talk.wav", **kwargs):
     storage = MagicMock()
     storage.get_staging_dir.return_value = str(tmp_path)
     discarded = []
-    with patch("src.api.recordings.get_storage_service", return_value=storage), \
+    with patch("src.services.recording_ingestion.get_storage_service", return_value=storage), \
             patch("src.services.recording_ingestion._discard_staging", side_effect=discarded.append):
         result = ingest(owner=SimpleNamespace(id=1), form={},
                         uploaded_file=FileStorage(io.BytesIO(b"x" * 64), filename=filename), **kwargs)

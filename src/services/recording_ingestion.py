@@ -113,6 +113,52 @@ VIDEO_EXTENSIONS = frozenset({'.mp4', '.mov', '.mkv', '.avi', '.webm', '.m4v', '
 # No probed duration to hand the chunking check: it measures the file itself.
 _DURATION_NOT_PROBED = object()
 
+# Injected at startup by init_ingestion_helpers, which
+# src.api.recordings.init_recordings_helpers forwards to: the chunking
+# service the app builds, the transcription flags as the recordings
+# module binds them, and the storage getter its routes use. None means
+# not injected: the flags then resolve from src.config.app_config at
+# call time, the storage getter is imported at call time, and there is
+# no chunking service, exactly as the recordings bindings read before
+# init ran.
+chunking_service = None
+USE_ASR_ENDPOINT = None
+USE_NEW_TRANSCRIPTION_ARCHITECTURE = None
+get_storage_service = None
+
+
+def init_ingestion_helpers(**kwargs):
+    """Initialize the injected helpers from the recordings init wiring."""
+    global chunking_service, USE_ASR_ENDPOINT, USE_NEW_TRANSCRIPTION_ARCHITECTURE, get_storage_service
+    chunking_service = kwargs.get('chunking_service')
+    USE_ASR_ENDPOINT = kwargs.get('use_asr_endpoint')
+    USE_NEW_TRANSCRIPTION_ARCHITECTURE = kwargs.get('use_new_transcription_architecture')
+    get_storage_service = kwargs.get('get_storage_service')
+
+
+def _use_asr_endpoint():
+    """The injected USE_ASR_ENDPOINT binding, or app_config's at call time."""
+    if USE_ASR_ENDPOINT is not None:
+        return USE_ASR_ENDPOINT
+    from src.config import app_config
+    return app_config.USE_ASR_ENDPOINT
+
+
+def _use_new_transcription_architecture():
+    """The injected USE_NEW_TRANSCRIPTION_ARCHITECTURE binding, or app_config's at call time."""
+    if USE_NEW_TRANSCRIPTION_ARCHITECTURE is not None:
+        return USE_NEW_TRANSCRIPTION_ARCHITECTURE
+    from src.config import app_config
+    return app_config.USE_NEW_TRANSCRIPTION_ARCHITECTURE
+
+
+def _storage_service():
+    """The injected storage getter's service, or the storage module's at call time."""
+    if get_storage_service is not None:
+        return get_storage_service()
+    from src.services.storage import get_storage_service as storage_getter
+    return storage_getter()
+
 
 def _discard_staging(path):
     """Remove an upload's staging copy when the upload fails.
@@ -534,10 +580,6 @@ def resolve_size_policy(*, file, form, original_filename, enforce_upload_limits)
     and whether chunking lifts the per-type limit. Raises nothing itself:
     :func:`enforce_size_policy` refuses an upload over the limits.
     """
-    # Read from src.api.recordings at call time: its routes use
-    # USE_NEW_TRANSCRIPTION_ARCHITECTURE too, and init sets chunking_service.
-    from src.api.recordings import USE_NEW_TRANSCRIPTION_ARCHITECTURE, chunking_service
-
     # Per-upload override for VIDEO_RETENTION. When True, the
     # processing pipeline extracts audio and discards the video stream
     # regardless of the server's VIDEO_RETENTION env var. Also signals
@@ -583,7 +625,7 @@ def resolve_size_policy(*, file, form, original_filename, enforce_upload_limits)
 
     # Get connector specifications for chunking decisions
     connector_specs = None
-    if USE_NEW_TRANSCRIPTION_ARCHITECTURE:
+    if _use_new_transcription_architecture():
         try:
             from src.services import asr_config
             connector = asr_config.default_connector()
@@ -901,9 +943,6 @@ def decide_conversion(*, codec_info, has_video, keep_audio_only_flag, join, orig
     else has convert_in_request set: :func:`convert_upload_in_request`.
     log_path is the staged file: the log names the upload by it (#620).
     """
-    # Read from src.api.recordings at call time: init sets it.
-    from src.api.recordings import chunking_service
-
     # Per-upload `keep_audio_only` overrides VIDEO_RETENTION for this
     # request. VIDEO_PASSTHROUGH_ASR is an admin escape hatch that
     # sends video directly to the ASR endpoint — left untouched here.
@@ -1331,10 +1370,6 @@ def enqueue_ingestion_jobs(recording, *, owner, resolved_params, conversion_defe
     retain_video, and that job cuts the stored video to the kept span instead
     of extracting audio. Returns nothing.
     """
-    # Read from src.api.recordings at call time: its routes use it too, and
-    # tests replace it there.
-    from src.api.recordings import job_queue
-
     # --- Queue transcription job ---
     # Params were already resolved (incl. admin model validation) in ingest.
     job_params = resolved_params
@@ -1468,12 +1503,6 @@ def ingest(
     and any other error with the 500 unexpected_error_upload answer, each
     after removing the staging copy in ``filepath``.
     """
-    # Read from src.api.recordings at call time: its routes use USE_ASR_ENDPOINT
-    # and get_storage_service too, and init sets chunking_service.
-    from src.api.recordings import (
-        USE_ASR_ENDPOINT, chunking_service, get_storage_service,
-    )
-
     filepath = None
     client_upload_id = upload_claim = None
     try:
@@ -1528,7 +1557,7 @@ def ingest(
             upload_claim = (owner.id, value)
 
         safe_filename = shorten_filename(secure_filename(original_filename))
-        storage = get_storage_service()
+        storage = _storage_service()
         staging_dir = storage.get_staging_dir()
         filepath = os.path.join(
             staging_dir,
@@ -1632,7 +1661,7 @@ def ingest(
         needs_chunking_for_processing = bool(
             chunking_service and
             chunking_service.needs_chunking(
-                filepath, USE_ASR_ENDPOINT, connector_specs, **chunking_kwargs)
+                filepath, _use_asr_endpoint(), connector_specs, **chunking_kwargs)
         )
 
         size_recheck = recheck_size_after_probe(

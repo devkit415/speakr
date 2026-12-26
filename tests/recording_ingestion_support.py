@@ -109,8 +109,8 @@ def _run_mocked_ingest(tmp_path, *, source, conversion=None, trim_params=None,
     with ExitStack() as stack:
         stack.enter_context(app.app_context())
         stack.enter_context(app.test_request_context())
-        stack.enter_context(patch("src.api.recordings.get_storage_service", return_value=storage))
-        stack.enter_context(patch("src.api.recordings.chunking_service", None))
+        stack.enter_context(patch("src.services.recording_ingestion.get_storage_service", return_value=storage))
+        stack.enter_context(patch("src.services.recording_ingestion.chunking_service", None))
         stack.enter_context(patch("src.services.recording_source.coerce_source", return_value=source))
         stack.enter_context(patch.object(recording_ingestion, "resolve_size_policy", return_value=policy))
         stack.enter_context(patch.object(recording_ingestion, "enforce_size_policy"))
