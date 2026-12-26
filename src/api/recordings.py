@@ -67,7 +67,7 @@ from src.utils.mime import (served_media_mime, recording_media_response,
                             stale_media_redirect_response)
 from src.utils.search import text_contains, text_equals, transcript_contains
 from src.services.storage import get_storage_service
-from src.services.recording_ingestion import ingest
+from src.services.recording_ingestion import IngestionOutcome, ingest
 from src.services.recording_filters import (
     needs_transcription_condition,
     needs_summary_condition,
@@ -2292,8 +2292,13 @@ def ingest_uploaded_recording(
 
     replay_duplicates=False always stores the file, also while the System
     Setting replay_duplicate_uploads is on (the file monitor, meeting bots).
+
+    ``ingest`` answers with an IngestionOutcome; this facade is the HTTP
+    adapter and hands its callers the ``(response, status)`` tuple they
+    have always received. A patched ``ingest`` that answers anything else
+    is handed through unchanged.
     """
-    return ingest(
+    outcome = ingest(
         owner=owner,
         uploaded_file=uploaded_file,
         form=form,
@@ -2309,6 +2314,9 @@ def ingest_uploaded_recording(
         recorded_in_app=recorded_in_app,
         replay_duplicates=replay_duplicates,
     )
+    if isinstance(outcome, IngestionOutcome):
+        return jsonify(outcome.body), outcome.status
+    return outcome
 
 
 @recordings_bp.route('/upload/join/<string:group>', methods=['DELETE'])

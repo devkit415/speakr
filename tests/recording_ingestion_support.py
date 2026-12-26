@@ -11,6 +11,7 @@ from unittest.mock import patch
 from src.app import app
 from src.services import recording_ingestion
 from src.services.recording_ingestion import (ConversionDecision, ConvertedUpload, DuplicateLookup,
+                                              IngestionOutcome,
                                               SizePolicy, SizeRecheck, StoredRecording,
                                               TagFolderSelection, UploadProbe, ingest)
 PAYLOAD = b"duplicate-detection-bytes"
@@ -146,7 +147,8 @@ def _run_mocked_ingest(tmp_path, *, source, conversion=None, trim_params=None,
         stack.enter_context(patch.object(
             recording_ingestion, "enqueue_ingestion_jobs", side_effect=fake_enqueue))
         stack.enter_context(patch.object(
-            recording_ingestion, "build_ingestion_response", return_value=("answer", 202)))
+            recording_ingestion, "build_ingestion_response",
+            return_value=IngestionOutcome(status=202, body={"id": 42}, kind="created")))
         stack.enter_context(patch.object(
             recording_ingestion, "CONVERT_WORKERS", convert_workers))
         stack.enter_context(patch(
