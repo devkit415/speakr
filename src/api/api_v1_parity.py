@@ -7,7 +7,6 @@ truth for permissions, validation, cascade rules, auto-exports, and audit logs.
 
 import json
 import os
-import struct
 
 from flask import current_app, jsonify, request
 from flask_login import current_user, login_required
@@ -120,42 +119,6 @@ def _issue_native_token_response(user, token_name, method, expires_in_days, scop
             'is_admin': bool(user.is_admin),
         },
     }), 201
-
-
-def _downsample_spk1_peaks(path, target_bars=64):
-    """Parse Speakr's SPK1 peaks file and downsample coarsest level to [0..1] floats."""
-    with open(path, 'rb') as f:
-        magic = f.read(4)
-        if magic != b'SPK1':
-            return None, None
-        hdr_len = struct.unpack('<I', f.read(4))[0]
-        header = json.loads(f.read(hdr_len).decode('utf-8'))
-        levels = header.get('levels') or []
-        if not levels:
-            return [], header.get('duration')
-        data_start = 8 + hdr_len
-        level = levels[-1]
-        length = int(level.get('length', 0))
-        offset = int(level.get('offset', 0))
-        if length <= 0:
-            return [], header.get('duration')
-        f.seek(data_start + offset)
-        raw = f.read(length * 2)
-    amps = []
-    for i in range(0, len(raw) - 1, 2):
-        lo, hi = struct.unpack_from('<bb', raw, i)
-        amps.append(max(abs(lo), abs(hi)) / 127.0)
-    if not amps:
-        return [], header.get('duration')
-    if len(amps) <= target_bars:
-        return [round(v, 3) for v in amps], header.get('duration')
-    step = len(amps) / float(target_bars)
-    out = []
-    for b in range(target_bars):
-        start = int(b * step)
-        end = max(start + 1, int((b + 1) * step))
-        out.append(round(max(amps[start:end]), 3))
-    return out, header.get('duration')
 
 
 PARITY_OPENAPI_PATHS = {
@@ -584,7 +547,7 @@ def register_parity_routes(bp, require_scope, rate_limit, public_route, openapi_
     @login_required
     def v1_recording_peaks(recording_id):
         from src.api.recordings import _playable_recording
-        from src.services.waveform_peaks import get_peaks
+        from src.services.waveform_peaks import _downsample_spk1_peaks, get_peaks
         if not is_db_id(recording_id):
             return jsonify(api_error('recording_not_found')), 404
         recording = _playable_recording(recording_id)
