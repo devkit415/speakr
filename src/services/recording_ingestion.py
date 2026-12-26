@@ -51,6 +51,10 @@ Storage and database writes:
   form and keeps those the owner may use.
 * :func:`store_recording` reserves the owner's quota, creates the recording,
   stores the file and commits the recording with its tags and folder shares.
+* :func:`_ingest_join_part` stores one part of a join instead of a
+  recording of its own, answers pending while the group is incomplete
+  or with the joined recording if it already exists, and creates that
+  recording when the part completes the group.
 * :func:`handle_unique_conflict` answers, from the caller's error handling,
   an upload whose rows hit a unique index (#476).
 * :func:`build_ingestion_response` assembles the success answer.
