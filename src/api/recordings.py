@@ -142,7 +142,9 @@ def init_recordings_helpers(**kwargs):
     init_ingestion_helpers(chunking_service=chunking_service,
                            use_asr_endpoint=USE_ASR_ENDPOINT,
                            use_new_transcription_architecture=USE_NEW_TRANSCRIPTION_ARCHITECTURE,
-                           get_storage_service=get_storage_service)
+                           get_storage_service=get_storage_service,
+                           app_logger=kwargs.get('app_logger'),
+                           flask_config=kwargs.get('flask_config'))
 
 
 def _web_recording(recording, context=None, batch=None, duplicate_info_map=None):
